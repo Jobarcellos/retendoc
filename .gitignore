@@ -1,0 +1,6 @@
+# Pipeline de dados: brutos e saídas locais não entram no repositório
+brutos/
+saida/
+pipeline/brutos/
+pipeline/saida/
+__pycache__/
