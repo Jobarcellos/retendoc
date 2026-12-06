@@ -180,7 +180,8 @@ def extrair_ano(ano, arquivos, aba_forcada=None):
     dados["CO_MUNICIPIO"] = dados["CO_MUNICIPIO"].map(codigo_municipio).astype("int64")
     for v in VINCULOS:
         # a Sinopse usa "-" ou vazio para zero
-        dados[v] = pd.to_numeric(dados[v].replace({"-": 0, "–": 0}), errors="coerce").fillna(0).astype("int64")
+        dados[v] = pd.to_numeric(dados[v].map(lambda x: 0 if str(x).strip() in ("-", "–") else x),
+                                 errors="coerce").fillna(0).astype("int64")
     dados = dados.groupby("CO_MUNICIPIO", as_index=False).sum()
     dados.insert(1, "ANO", ano)
     dados["VINC_TOTAL"] = dados[list(VINCULOS)].sum(axis=1)

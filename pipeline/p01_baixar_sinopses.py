@@ -17,6 +17,7 @@ nome original: o script reconhece qualquer .zip que tenha o ano no nome.
 """
 import argparse
 import os
+import ssl
 import urllib.request
 import zipfile
 
@@ -55,7 +56,22 @@ def anos_de(texto):
     return sorted(set(anos))
 
 
-def baixar(ano, pasta):
+def contexto_tls(ca_extra):
+    """Contexto TLS com as autoridades do sistema e, se dado, um certificado intermediário.
+
+    O servidor download.inep.gov.br não envia o certificado intermediário da cadeia
+    (RNP ICPEdu, emitido pela GlobalSign). Navegadores buscam esse elo sozinhos; o Python
+    não. Em vez de desligar a verificação, passe o intermediário com --ca-extra
+    (http://secure.globalsign.com/cacert/rnpicpedugr46ovtlsca2025.crt)."""
+    ctx = ssl.create_default_context()
+    if ca_extra:
+        dados = open(ca_extra, "rb").read()
+        pem = dados.decode("ascii") if b"BEGIN CERTIFICATE" in dados else ssl.DER_cert_to_PEM_cert(dados)
+        ctx.load_verify_locations(cadata=pem)
+    return ctx
+
+
+def baixar(ano, pasta, ctx=None):
     destino_zip = os.path.join(pasta, f"sinopse_{ano}.zip")
     destino_dir = os.path.join(pasta, f"sinopse_{ano}")
     if os.path.isdir(destino_dir) and os.listdir(destino_dir):
@@ -71,7 +87,7 @@ def baixar(ano, pasta):
             return "ano sem endereço conhecido"
         try:
             req = urllib.request.Request(url, headers={"User-Agent": "RegDoc-pipeline"})
-            with urllib.request.urlopen(req, timeout=300) as r, open(destino_zip + ".part", "wb") as f:
+            with urllib.request.urlopen(req, timeout=300, context=ctx) as r, open(destino_zip + ".part", "wb") as f:
                 while True:
                     bloco = r.read(1 << 20)
                     if not bloco:
@@ -94,14 +110,16 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--pasta", default=None, help="pasta onde salvar os zips (padrão: Drive no Colab)")
     ap.add_argument("--anos", default="2007-2025")
+    ap.add_argument("--ca-extra", help="certificado intermediário (PEM ou DER) que o servidor do Inep não envia")
     a, _ = ap.parse_known_args()
     pasta = a.pasta or (PASTA_COLAB if em_colab() else "brutos/sinopses")
     if pasta == PASTA_COLAB:
         from google.colab import drive  # type: ignore
         drive.mount("/content/drive")
     os.makedirs(pasta, exist_ok=True)
+    ctx = contexto_tls(a.ca_extra)
     for ano in anos_de(a.anos):
-        print(f"{ano}: {baixar(ano, pasta)}", flush=True)
+        print(f"{ano}: {baixar(ano, pasta, ctx)}", flush=True)
 
 
 if __name__ == "__main__":
