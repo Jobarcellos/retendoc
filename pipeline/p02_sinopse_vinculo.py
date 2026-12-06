@@ -65,22 +65,40 @@ def codigo_municipio(v):
     return n if 1100000 <= n <= 5399999 else None
 
 
-def ler_abas(arquivo):
-    """Todas as abas do arquivo, sem cabeçalho, como texto bruto."""
+def titulos_das_abas(arquivo, linhas=8):
+    """{aba: texto das primeiras linhas}, sem carregar as abas inteiras.
+
+    As Sinopses recentes têm mais de 170 abas e quase 90 MB; ler tudo com pandas leva
+    minutos. Aqui só o topo de cada aba é lido, para escolher a tabela certa."""
+    out = {}
     try:
-        return pd.read_excel(arquivo, sheet_name=None, header=None, dtype=object)
+        if arquivo.lower().endswith(".xlsx"):
+            import openpyxl
+            wb = openpyxl.load_workbook(arquivo, read_only=True, data_only=True)
+            for nome in wb.sheetnames:
+                ws = wb[nome]
+                out[nome] = " ".join(norm(c) for r in ws.iter_rows(min_row=1, max_row=linhas, values_only=True)
+                                     for c in r if norm(c))
+            wb.close()
+        else:
+            import xlrd
+            wb = xlrd.open_workbook(arquivo, on_demand=True)
+            for nome in wb.sheet_names():
+                sh = wb.sheet_by_name(nome)
+                out[nome] = " ".join(norm(sh.cell_value(i, j)) for i in range(min(linhas, sh.nrows))
+                                     for j in range(sh.ncols) if norm(sh.cell_value(i, j)))
+                wb.unload_sheet(nome)
     except Exception as e:  # noqa: BLE001
         print(f"  não abriu {os.path.basename(arquivo)}: {e}")
-        return {}
+    return out
 
 
-def titulo(df, linhas=10):
-    return " ".join(norm(v) for v in df.head(linhas).to_numpy().ravel() if norm(v))
+def ler_aba(arquivo, nome):
+    return pd.read_excel(arquivo, sheet_name=nome, header=None, dtype=object)
 
 
-def pontua_aba(df):
-    """Pontua se a aba parece a tabela de docentes da educação básica por vínculo."""
-    t = titulo(df)
+def pontua_titulo(t):
+    """Pontua se o título parece a tabela de docentes da educação básica por vínculo."""
     if not all(k in t for k in TITULO_OBRIGATORIO) or not any(k in t for k in TITULO_VINCULO):
         return -1
     p = 0
@@ -131,17 +149,20 @@ def mapa_colunas(df, primeira_linha_dados):
 
 def extrair_ano(ano, arquivos, aba_forcada=None):
     """Devolve (DataFrame, log) para um ano."""
-    melhores = []
+    cands = []
     for arq in arquivos:
-        for nome, df in ler_abas(arq).items():
-            if aba_forcada and norm(aba_forcada) not in norm(nome):
-                continue
-            p = 99 if aba_forcada else pontua_aba(df)
-            if p < 0:
-                continue
-            col_cod, n_cod = coluna_codigo(df)
-            if n_cod < 1000:  # tabela por UF ou região, não por município
-                continue
+        for nome, t in titulos_das_abas(arq).items():
+            if aba_forcada:
+                if norm(aba_forcada) == norm(nome):
+                    cands.append((99, arq, nome))
+            elif pontua_titulo(t) >= 0:
+                cands.append((pontua_titulo(t), arq, nome))
+    cands.sort(key=lambda x: x[0], reverse=True)
+    melhores = []
+    for p, arq, nome in cands[:4]:  # só as abas mais prováveis são lidas por inteiro
+        df = ler_aba(arq, nome)
+        col_cod, n_cod = coluna_codigo(df)
+        if n_cod >= 1000:  # tabela por município, não por UF ou região
             melhores.append((p, n_cod, arq, nome, df, col_cod))
     if not melhores:
         return None, {"ANO": ano, "STATUS": "aba não encontrada"}
@@ -180,10 +201,11 @@ def arquivos_do_ano(pasta, ano):
 
 def inspecionar(pasta, ano):
     for arq in arquivos_do_ano(pasta, ano):
-        for nome, df in ler_abas(arq).items():
-            p = pontua_aba(df)
+        for nome, t in titulos_das_abas(arq).items():
+            p = pontua_titulo(t)
             if p < 0:
                 continue
+            df = ler_aba(arq, nome)
             _, n_cod = coluna_codigo(df)
             print(f"\n== {os.path.basename(arq)} :: {nome} (pontos {p}, códigos de município {n_cod})")
             print(df.head(12).to_string(max_colwidth=25))
