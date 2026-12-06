@@ -8,6 +8,7 @@ concursado/efetivo/estável, contrato temporário, contrato terceirizado e contr
 Saída: <SAIDA>/vinculo_rede_municipal.parquet, com as colunas
   CO_MUNICIPIO, ANO, DOC_EFETIVO, DOC_TEMPORARIO, DOC_TERCEIRIZADO, DOC_CLT,
   VINC_TOTAL (soma dos quatro), PCT_TEMPORARIO (DOC_TEMPORARIO / VINC_TOTAL),
+  PCT_TEMPORARIO_SEM_CLT (sem a categoria CLT, comparável em toda a série), TEM_CLT,
   ABA_FONTE (arquivo e aba de onde o ano foi lido)
 e <SAIDA>/vinculo_rede_municipal_log.csv, com o que foi lido em cada ano.
 
@@ -42,6 +43,7 @@ VINCULOS = {
     "DOC_CLT": ("clt",),
 }
 DEPENDENCIAS = ("total", "federal", "estadual", "municipal", "privada", "publica")
+OPCIONAIS = ("DOC_CLT",)  # a categoria CLT não existe nas edições até 2011
 TITULO_OBRIGATORIO = ("docente",)
 TITULO_VINCULO = ("vinculo", "situacao funcional", "contratacao")
 TITULO_ETAPAS = ("infantil", "creche", "pre-escola", "fundamental", "medio", "eja",
@@ -171,12 +173,16 @@ def extrair_ano(ano, arquivos, aba_forcada=None):
     cods = df[col_cod].map(codigo_municipio)
     primeira = cods.first_valid_index()
     mapa = mapa_colunas(df, df.index.get_loc(primeira))
-    faltam = [v for v in VINCULOS if v not in mapa]
+    faltam = [v for v in VINCULOS if v not in mapa and v not in OPCIONAIS]
     if faltam:
         return None, {"ANO": ano, "STATUS": f"colunas não reconhecidas: {faltam}",
                       "ARQUIVO": os.path.basename(arq), "ABA": nome}
-    dados = df.loc[cods.notna(), [col_cod] + [mapa[v] for v in VINCULOS]].copy()
-    dados.columns = ["CO_MUNICIPIO"] + list(VINCULOS)
+    presentes = [v for v in VINCULOS if v in mapa]
+    dados = df.loc[cods.notna(), [col_cod] + [mapa[v] for v in presentes]].copy()
+    dados.columns = ["CO_MUNICIPIO"] + presentes
+    for v in VINCULOS:
+        if v not in presentes:
+            dados[v] = 0
     dados["CO_MUNICIPIO"] = dados["CO_MUNICIPIO"].map(codigo_municipio).astype("int64")
     for v in VINCULOS:
         # a Sinopse usa "-" ou vazio para zero
@@ -186,11 +192,16 @@ def extrair_ano(ano, arquivos, aba_forcada=None):
     dados.insert(1, "ANO", ano)
     dados["VINC_TOTAL"] = dados[list(VINCULOS)].sum(axis=1)
     dados["PCT_TEMPORARIO"] = (dados["DOC_TEMPORARIO"] / dados["VINC_TOTAL"]).where(dados["VINC_TOTAL"] > 0)
+    # versão comparável em toda a série, sem a categoria CLT (ausente até 2011)
+    base3 = dados["DOC_EFETIVO"] + dados["DOC_TEMPORARIO"] + dados["DOC_TERCEIRIZADO"]
+    dados["PCT_TEMPORARIO_SEM_CLT"] = (dados["DOC_TEMPORARIO"] / base3).where(base3 > 0)
+    dados["TEM_CLT"] = "DOC_CLT" in presentes
     dados["ABA_FONTE"] = f"{os.path.basename(arq)} :: {nome}"
     log = {"ANO": ano, "STATUS": "ok", "ARQUIVO": os.path.basename(arq), "ABA": nome,
            "MUNICIPIOS": len(dados), "VINC_TOTAL_BR": int(dados["VINC_TOTAL"].sum()),
            "PCT_TEMP_BR": round(dados["DOC_TEMPORARIO"].sum() / max(dados["VINC_TOTAL"].sum(), 1), 4),
-           "COLUNAS": {v: str(c) for v, c in mapa.items()}}
+           "COLUNAS": {v: str(c) for v, c in mapa.items()},
+           "OBS": "" if "DOC_CLT" in presentes else "edição sem a categoria CLT"}
     return dados, log
 
 
