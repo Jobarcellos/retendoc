@@ -12,8 +12,8 @@ Uso no Google Colab:
   2. Os zips ficam no seu Google Drive, para não precisar baixar de novo.
 
 Os endereços foram copiados da página de Sinopses Estatísticas do Inep em dez/2026.
-Se algum ano falhar, baixe o zip manualmente nessa página e coloque-o na pasta:
-o script usa o arquivo que já estiver lá.
+Se algum ano falhar, baixe o zip manualmente nessa página e coloque-o na pasta, com o
+nome original: o script reconhece qualquer .zip que tenha o ano no nome.
 """
 import argparse
 import os
@@ -60,6 +60,11 @@ def baixar(ano, pasta):
     destino_dir = os.path.join(pasta, f"sinopse_{ano}")
     if os.path.isdir(destino_dir) and os.listdir(destino_dir):
         return "já extraído"
+    if not os.path.exists(destino_zip):
+        # zip baixado à mão, com o nome original do Inep (qualquer .zip com o ano no nome)
+        manuais = [f for f in os.listdir(pasta) if f.lower().endswith(".zip") and str(ano) in f]
+        if manuais:
+            os.replace(os.path.join(pasta, manuais[0]), destino_zip)
     if not os.path.exists(destino_zip):
         url = URLS.get(ano)
         if url is None:
