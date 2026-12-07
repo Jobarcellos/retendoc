@@ -11,11 +11,11 @@ do Streamlit continua usando apenas os arquivos da raiz e de `pages/` e `utils/`
 | --- | --- | --- | --- |
 | `p01_baixar_sinopses.py` | Baixa e extrai as Sinopses Estatísticas da Educação Básica, 2007–2025 | Inep | `brutos/sinopses/sinopse_<ano>/` |
 | `p02_sinopse_vinculo.py` | Docentes da rede municipal por vínculo (efetivo, temporário, terceirizado, CLT), 2011–2025 | Sinopses | `saida/vinculo_rede_municipal.parquet` e log |
+| `p04_siope_indicadores.py` | Indicadores do SIOPE (remuneração com o Fundeb, 2008–2025) e dose da regra dos 70% | FNDE, Plataforma Antonieta de Barros (Indicadores_SIOPE_ate_2025.txt.gz) | `saida/siope_indicadores_municipio.parquet` e `saida/dose_regra_70.parquet` |
 | `p03_ird_rede_municipal.py` | IRD médio só das escolas municipais, por município e ano | `escola_consolidado.parquet` | `saida/ird_rede_municipal.parquet` |
 
 Próximas etapas previstas: Saeb por município, forma de acesso do diretor (Censo 2019,
-base Gestor), eleições municipais (TSE), aplicação do Fundeb em remuneração (SIOPE) e
-receitas (STN).
+base Gestor), eleições municipais (TSE) e receitas (STN).
 
 ## Como rodar
 
