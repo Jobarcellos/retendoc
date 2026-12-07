@@ -21,8 +21,9 @@ converte para o código de 7 dígitos usando a lista de municípios do RegDoc.
 
 Saídas em <SAIDA>/:
   siope_indicadores_municipio.parquet  (painel anual)
-  dose_regra_70.parquet                (S = média de IND_REMUNERACAO em 2018–2020 e
-                                        DOSE = max(0, 70 − S), conceito antigo, magistério)
+  dose_regra_70.parquet                (S_NOVO = média 2018–2020 no conceito novo reconstruído,
+                                        DOSE = max(0, 70 − S_NOVO); DOSE_ANTIGA com o conceito
+                                        antigo, para robustez; EXTREMO marca valores ≤ 20 ou ≥ 99,5)
 
 Uso:
   python pipeline/p04_siope_indicadores.py --arquivo brutos/siope/Indicadores_SIOPE_ate_2025.txt.gz \\
@@ -83,10 +84,26 @@ def main():
     cols = ["CO_MUNICIPIO", "ANO", "REGRA", "PERIODO_USADO"] + [c for c in INDICADORES.values() if c in painel]
     painel = painel[cols].sort_values(["CO_MUNICIPIO", "ANO"])
 
+    # Conceito novo reconstruído para os anos até 2020: o indicador 1.2 cobria só o magistério.
+    # Escala-se o percentual do magistério pela razão entre o gasto do Fundeb com professores e
+    # não docentes e o gasto com professores (indicadores 3.5 e 3.6, ambos sobre a MDE):
+    #   S_novo = IND_REMUNERACAO × (IND_FUNDEB_PROF_MDE + IND_FUNDEB_NDOC_MDE) / IND_FUNDEB_PROF_MDE
+    # É uma aproximação (professores não são todo o magistério); limitada a 100.
+    antigo = painel["ANO"] <= 2020
+    fator = (painel["IND_FUNDEB_PROF_MDE"] + painel["IND_FUNDEB_NDOC_MDE"]) / painel["IND_FUNDEB_PROF_MDE"]
+    fator = fator.where(painel["IND_FUNDEB_PROF_MDE"] > 0)
+    painel["IND_REMUNERACAO_CONCEITO_NOVO"] = painel["IND_REMUNERACAO"].where(~antigo,
+                                                                              (painel["IND_REMUNERACAO"] * fator).clip(upper=100))
+
     base = painel[painel["ANO"].between(2018, 2020)].groupby("CO_MUNICIPIO")
-    dose = base["IND_REMUNERACAO"].agg(S_2018_2020="mean", N_ANOS="count").reset_index()
-    dose["DOSE"] = (70 - dose["S_2018_2020"]).clip(lower=0)
-    dose["ABAIXO_70"] = dose["S_2018_2020"] < 70
+    dose = base.agg(S_2018_2020=("IND_REMUNERACAO", "mean"),
+                    S_NOVO_2018_2020=("IND_REMUNERACAO_CONCEITO_NOVO", "mean"),
+                    N_ANOS=("IND_REMUNERACAO", "count")).reset_index()
+    # valores extremos (0 ou 100) costumam ser erro de declaração: marcados, não apagados
+    dose["EXTREMO"] = (dose["S_2018_2020"] <= 20) | (dose["S_2018_2020"] >= 99.5)
+    for s, nome in (("S_2018_2020", "DOSE_ANTIGA"), ("S_NOVO_2018_2020", "DOSE")):
+        dose[nome] = (70 - dose[s]).clip(lower=0)
+    dose["ABAIXO_70"] = dose["S_NOVO_2018_2020"] < 70
 
     os.makedirs(a.saida, exist_ok=True)
     painel.to_parquet(os.path.join(a.saida, "siope_indicadores_municipio.parquet"), index=False)
@@ -95,10 +112,20 @@ def main():
     print(painel.groupby("ANO").agg(municipios=("CO_MUNICIPIO", "nunique"),
                                     remuneracao_mediana=("IND_REMUNERACAO", "median")).round(1).to_string())
     print(f"\nLinhas sem código de 7 dígitos: {sem}")
-    print(f"Municípios com S (média 2018–2020): {len(dose)}; abaixo de 70%: {int(dose['ABAIXO_70'].sum())} "
-          f"({dose['ABAIXO_70'].mean():.1%}); DOSE entre os pressionados: mediana "
-          f"{dose.loc[dose['ABAIXO_70'], 'DOSE'].median():.1f} p.p.")
-    print("Distribuição de S:", dose["S_2018_2020"].describe(percentiles=[.05, .1, .25, .5, .75, .9]).round(1).to_dict())
+    ok = dose[~dose["EXTREMO"]]
+    print(f"Municípios com S (2018–2020): {len(dose)}; valores extremos marcados: {int(dose['EXTREMO'].sum())}")
+    for s, rot in (("S_2018_2020", "conceito antigo (magistério)"), ("S_NOVO_2018_2020", "conceito novo reconstruído")):
+        abaixo = ok[s] < 70
+        print(f"  {rot}: abaixo de 70% = {int(abaixo.sum())} ({abaixo.mean():.1%}); "
+              f"distância mediana entre eles = {(70 - ok.loc[abaixo, s]).median():.1f} p.p.; "
+              f"sem dado = {int(ok[s].isna().sum())}")
+    # continuidade: o conceito novo reconstruído de 2020 deve se parecer com o indicador oficial de 2021
+    w = painel.pivot_table(index="CO_MUNICIPIO", columns="ANO", values="IND_REMUNERACAO_CONCEITO_NOVO")
+    if 2020 in w and 2021 in w:
+        par = w[[2020, 2021]].dropna()
+        par = par[(par > 20).all(axis=1) & (par < 99.5).all(axis=1)]
+        print(f"Continuidade 2020 (reconstruído) × 2021 (oficial): correlação {par.corr().iloc[0, 1]:.2f}; "
+              f"medianas {par[2020].median():.1f} e {par[2021].median():.1f}; n = {len(par)}")
 
 
 if __name__ == "__main__":
