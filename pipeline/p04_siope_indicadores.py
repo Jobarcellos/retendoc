@@ -21,9 +21,10 @@ converte para o código de 7 dígitos usando a lista de municípios do RegDoc.
 
 Saídas em <SAIDA>/:
   siope_indicadores_municipio.parquet  (painel anual)
-  dose_regra_70.parquet                (S_NOVO = média 2018–2020 no conceito novo reconstruído,
-                                        DOSE = max(0, 70 − S_NOVO); DOSE_ANTIGA com o conceito
-                                        antigo, para robustez; EXTREMO marca valores ≤ 20 ou ≥ 99,5)
+  dose_regra_70.parquet                (S = média 2018–2020 do indicador 1.2, conceito antigo;
+                                        DOSE = max(0, 70 − S); DOSE_NOVO_EXPERIMENTAL com o conceito
+                                        novo reconstruído, reprovado no teste de continuidade;
+                                        EXTREMO marca valores ≤ 20 ou ≥ 99,5)
 
 Uso:
   python pipeline/p04_siope_indicadores.py --arquivo brutos/siope/Indicadores_SIOPE_ate_2025.txt.gz \\
@@ -89,6 +90,12 @@ def main():
     # não docentes e o gasto com professores (indicadores 3.5 e 3.6, ambos sobre a MDE):
     #   S_novo = IND_REMUNERACAO × (IND_FUNDEB_PROF_MDE + IND_FUNDEB_NDOC_MDE) / IND_FUNDEB_PROF_MDE
     # É uma aproximação (professores não são todo o magistério); limitada a 100.
+    # ATENÇÃO: falhou no teste de continuidade com 2021 (correlação 0,27), porque o indicador
+    # 3.5 vem zerado em cerca de um quarto dos municípios. Fica como coluna experimental;
+    # a DOSE usa o conceito antigo até a decisão sobre o tratamento.
+    for c in INDICADORES.values():
+        if c not in painel:
+            painel[c] = float("nan")
     antigo = painel["ANO"] <= 2020
     fator = (painel["IND_FUNDEB_PROF_MDE"] + painel["IND_FUNDEB_NDOC_MDE"]) / painel["IND_FUNDEB_PROF_MDE"]
     fator = fator.where(painel["IND_FUNDEB_PROF_MDE"] > 0)
@@ -101,9 +108,9 @@ def main():
                     N_ANOS=("IND_REMUNERACAO", "count")).reset_index()
     # valores extremos (0 ou 100) costumam ser erro de declaração: marcados, não apagados
     dose["EXTREMO"] = (dose["S_2018_2020"] <= 20) | (dose["S_2018_2020"] >= 99.5)
-    for s, nome in (("S_2018_2020", "DOSE_ANTIGA"), ("S_NOVO_2018_2020", "DOSE")):
-        dose[nome] = (70 - dose[s]).clip(lower=0)
-    dose["ABAIXO_70"] = dose["S_NOVO_2018_2020"] < 70
+    dose["DOSE"] = (70 - dose["S_2018_2020"]).clip(lower=0)
+    dose["DOSE_NOVO_EXPERIMENTAL"] = (70 - dose["S_NOVO_2018_2020"]).clip(lower=0)
+    dose["ABAIXO_70"] = dose["S_2018_2020"] < 70
 
     os.makedirs(a.saida, exist_ok=True)
     painel.to_parquet(os.path.join(a.saida, "siope_indicadores_municipio.parquet"), index=False)
