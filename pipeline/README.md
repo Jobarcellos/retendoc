@@ -10,7 +10,7 @@ do Streamlit continua usando apenas os arquivos da raiz e de `pages/` e `utils/`
 | Script | O que faz | Fonte | Saída |
 | --- | --- | --- | --- |
 | `p01_baixar_sinopses.py` | Baixa e extrai as Sinopses Estatísticas da Educação Básica, 2007–2025 | Inep | `brutos/sinopses/sinopse_<ano>/` |
-| `p02_sinopse_vinculo.py` | Docentes da rede municipal por vínculo (efetivo, temporário, terceirizado, CLT) | Sinopses | `saida/vinculo_rede_municipal.parquet` e log |
+| `p02_sinopse_vinculo.py` | Docentes da rede municipal por vínculo (efetivo, temporário, terceirizado, CLT), 2011–2025 | Sinopses | `saida/vinculo_rede_municipal.parquet` e log |
 | `p03_ird_rede_municipal.py` | IRD médio só das escolas municipais, por município e ano | `escola_consolidado.parquet` | `saida/ird_rede_municipal.parquet` |
 
 Próximas etapas previstas: Saeb por município, forma de acesso do diretor (Censo 2019,
@@ -32,6 +32,15 @@ As pastas `brutos/` e `saida/` estão no `.gitignore`: os dados brutos não entr
 repositório. A base final do artigo será publicada à parte, congelada, com DOI próprio.
 
 ## Cuidados de interpretação
+
+- **Cobertura.** A tabela de docentes por vínculo só aparece nas Sinopses a partir de 2011
+  (as edições de 2007 e 2010 foram conferidas e não a têm). A categoria CLT surge em 2012;
+  por isso o `p02` traz também `PCT_TEMPORARIO_SEM_CLT`, comparável em toda a série.
+- **Certificado do Inep.** O servidor `download.inep.gov.br` não envia o certificado
+  intermediário da cadeia. Em vez de desligar a verificação, passe-o ao `p01` com
+  `--ca-extra` (endereço na ajuda do script).
+- **Conferência externa.** A soma de temporários das redes municipais em 2024 (471.366)
+  coincide com o valor divulgado pelo IBRE/FGV.
 
 - **Vínculos, não pessoas.** A Sinopse conta o docente uma vez em cada vínculo e
   dependência; `PCT_TEMPORARIO` é a proporção de vínculos temporários na rede municipal.
